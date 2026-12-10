@@ -67,7 +67,9 @@ export default function App() {
     <div
       style={{ maxWidth: "900px", margin: "0 auto", padding: "16px", fontFamily: "sans-serif" }}
     >
-      <h1>DeepSafer — AI Security Auto-Patcher</h1>
+    <h1 style={{ fontSize: "28px", lineHeight: 1.3, textAlign: "center" }}>
+  DeepSafer — AI Security Auto-Patcher
+</h1>
       <textarea
         value={code}
         onChange={(e) => setCode(e.target.value)}
