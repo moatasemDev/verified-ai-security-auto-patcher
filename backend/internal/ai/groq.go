@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"task/internal/detector"
 	"task/internal/patcher"
 )
 
@@ -55,15 +54,20 @@ type hunkJSON struct {
 	Replacement string `json:"replacement"`
 }
 
-// buildPrompt يبني نص الرسالة: قائمة الثغرات أولًا، ثم الكود كاملًا.
-func buildPrompt(code string, findings []detector.Finding) string {
+// buildPrompt يبني نص الرسالة: قائمة الثغرات أولًا، ثم التغذية الراجعة إن وجدت، ثم الكود كاملًا.
+func buildPrompt(req Request) string {
 	var b strings.Builder
 	b.WriteString("Fix these vulnerabilities in the Go code below. Return one hunk per vulnerability.\n\nFindings:\n")
-	for _, f := range findings {
+	for _, f := range req.Findings {
 		fmt.Fprintf(&b, "- %s at line %d: %s\n", f.ID, f.Line, f.Message)
 	}
+	if req.Feedback != "" {
+		b.WriteString("\nPrevious attempt failed verification:\n")
+		b.WriteString(req.Feedback)
+		b.WriteString("\nFix the problem above and return corrected hunks.\n")
+	}
 	b.WriteString("\nCode:\n```go\n")
-	b.WriteString(code)
+	b.WriteString(req.Code)
 	b.WriteString("\n```\n")
 	return b.String()
 }
@@ -77,12 +81,12 @@ func extractJSON(s string) string {
 	return strings.TrimSpace(s)
 }
 
-func (g *GroqProvider) GeneratePatch(ctx context.Context, code string, findings []detector.Finding) ([]patcher.Hunk, error) {
+func (g *GroqProvider) GeneratePatch(ctx context.Context, req Request) ([]patcher.Hunk, error) {
 	body, err := json.Marshal(chatRequest{
 		Model: g.model,
 		Messages: []chatMessage{
 			{Role: "system", Content: "You fix Go security vulnerabilities. Return ONLY a JSON array of hunks, no other text. Each hunk: {\"id\": \"...\", \"startLine\": 1, \"endLine\": 1, \"replacement\": \"...\"}. Lines are 1-based, counted in the original file. Do not delete functions. Do not change function signatures."},
-			{Role: "user", Content: buildPrompt(code, findings)},
+			{Role: "user", Content: buildPrompt(req)},
 		},
 		Temperature: 0,
 	})
@@ -90,14 +94,14 @@ func (g *GroqProvider) GeneratePatch(ctx context.Context, code string, findings 
 		return nil, fmt.Errorf("ai: marshal request: %w", err)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.groq.com/openai/v1/chat/completions", bytes.NewReader(body))
+	req2, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.groq.com/openai/v1/chat/completions", bytes.NewReader(body))
 	if err != nil {
 		return nil, fmt.Errorf("ai: build request: %w", err)
 	}
-	req.Header.Set("Authorization", "Bearer "+g.apiKey)
-	req.Header.Set("Content-Type", "application/json")
+	req2.Header.Set("Authorization", "Bearer "+g.apiKey)
+	req2.Header.Set("Content-Type", "application/json")
 
-	resp, err := g.client.Do(req)
+	resp, err := g.client.Do(req2)
 	if err != nil {
 		return nil, fmt.Errorf("ai: call groq: %w", err)
 	}

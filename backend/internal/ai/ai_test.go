@@ -24,7 +24,7 @@ func GetUser(id string) {
 		t.Fatalf("expected 1 finding, got %d", len(findings))
 	}
 
-	hunks, err := StubProvider{}.GeneratePatch(context.Background(), code, findings)
+	hunks, err := StubProvider{}.GeneratePatch(context.Background(), Request{Code: code, Findings: findings})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

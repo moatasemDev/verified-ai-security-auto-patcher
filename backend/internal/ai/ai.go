@@ -7,17 +7,24 @@ import (
 	"task/internal/patcher"
 )
 
-// Provider هو عقد أي مزود ذكاء: خذ الكود وقائمة الثغرات، وأعد قائمة هَنكات.
+// Request هو طلب إصلاح واحد: الكود، والثغرات، ورسالة الخطأ من المحاولة السابقة.
+type Request struct {
+	Code     string
+	Findings []detector.Finding
+	Feedback string
+}
+
+// Provider هو عقد أي مزود ذكاء: خذ الطلب، وأعد قائمة هَنكات.
 type Provider interface {
-	GeneratePatch(ctx context.Context, code string, findings []detector.Finding) ([]patcher.Hunk, error)
+	GeneratePatch(ctx context.Context, req Request) ([]patcher.Hunk, error)
 }
 
 // StubProvider مزود وهمي للاختبار فقط: لا يتصل بأي شبكة،
 // ويعيد الإصلاح المعروف لحقن SQL عند سطر الثغرة.
 type StubProvider struct{}
 
-func (StubProvider) GeneratePatch(ctx context.Context, code string, findings []detector.Finding) ([]patcher.Hunk, error) {
-	for _, f := range findings {
+func (StubProvider) GeneratePatch(ctx context.Context, req Request) ([]patcher.Hunk, error) {
+	for _, f := range req.Findings {
 		if f.ID == "SQLInjection" {
 			return []patcher.Hunk{{
 				ID:          "SQLInjection-1",

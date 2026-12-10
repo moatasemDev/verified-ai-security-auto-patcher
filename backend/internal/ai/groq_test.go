@@ -28,7 +28,7 @@ func GetUser(id string) {
 	}
 
 	provider := NewGroqProvider(key, "openai/gpt-oss-120b")
-	hunks, err := provider.GeneratePatch(context.Background(), code, findings)
+	hunks, err := provider.GeneratePatch(context.Background(), Request{Code: code, Findings: findings})
 	if err != nil {
 		t.Fatalf("groq call failed: %v", err)
 	}
