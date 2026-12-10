@@ -2,6 +2,7 @@ package ai
 
 import (
 	"context"
+
 	"task/internal/detector"
 	"task/internal/patcher"
 )
@@ -10,6 +11,7 @@ import (
 type Provider interface {
 	GeneratePatch(ctx context.Context, code string, findings []detector.Finding) ([]patcher.Hunk, error)
 }
+
 // StubProvider مزود وهمي للاختبار فقط: لا يتصل بأي شبكة،
 // ويعيد الإصلاح المعروف لحقن SQL عند سطر الثغرة.
 type StubProvider struct{}
