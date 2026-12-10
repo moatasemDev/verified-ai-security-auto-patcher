@@ -9,10 +9,10 @@ import (
 // Hunk is one independent fix: replace lines StartLine..EndLine (1-based,
 // inclusive, counted in the ORIGINAL file) with Replacement.
 type Hunk struct {
-	ID          string
-	StartLine   int
-	EndLine     int
-	Replacement string
+	ID          string `json:"id"`
+	StartLine   int    `json:"startLine"`
+	EndLine     int    `json:"endLine"`
+	Replacement string `json:"replacement"`
 }
 
 // ApplyHunks returns the original source with all hunks applied.
