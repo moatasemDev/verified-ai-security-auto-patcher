@@ -46,7 +46,7 @@ func main() {
 	mux.HandleFunc("/api/patch", patchHandler(provider))
 	mux.HandleFunc("/api/verify", verifyHandler)
 	fmt.Println("DeepSafer server listening on :8080")
-	log.Fatal(http.ListenAndServe(":8080", mux))
+	log.Fatal(http.ListenAndServe(":8080", cors(mux)))
 }
 
 // chooseProvider يختار Groq إذا كان المفتاح موجودًا، والمزود الوهمي إن لم يكن.
@@ -120,4 +120,17 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
+}
+// cors يسمح لواجهة التطوير على localhost:5173 باستدعاء الـ API.
+func cors(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", "http://localhost:5173")
+		w.Header().Set("Access-Control-Allow-Methods", "POST, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
