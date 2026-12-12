@@ -24,7 +24,7 @@ func NewGroqProvider(apiKey, model string) *GroqProvider {
 	return &GroqProvider{
 		apiKey: apiKey,
 		model:  model,
-		client: &http.Client{Timeout: 9 * time.Second},
+		client: &http.Client{Timeout: 8 * time.Second},
 	}
 }
 
@@ -34,13 +34,16 @@ type chatMessage struct {
 }
 
 type chatRequest struct {
-	Model       string        `json:"model"`
-	Messages    []chatMessage `json:"messages"`
-	Temperature float64       `json:"temperature"`
+	Model           string        `json:"model"`
+	Messages        []chatMessage `json:"messages"`
+	Temperature     float64       `json:"temperature"`
+	MaxTokens       int           `json:"max_tokens,omitempty"`
+	ReasoningEffort string        `json:"reasoning_effort,omitempty"`
 }
 
 type chatChoice struct {
-	Message chatMessage `json:"message"`
+	Message      chatMessage `json:"message"`
+	FinishReason string      `json:"finish_reason"`
 }
 
 type chatResponse struct {
@@ -78,17 +81,70 @@ func extractJSON(s string) string {
 	s = strings.TrimPrefix(s, "```json")
 	s = strings.TrimPrefix(s, "```")
 	s = strings.TrimSuffix(s, "```")
-	return strings.TrimSpace(s)
+	s = strings.TrimSpace(s)
+	start := strings.Index(s, "[")
+	end := strings.LastIndex(s, "]")
+	if start >= 0 && end > start {
+		return s[start : end+1]
+	}
+	return s
+}
+
+// decodeHunks يقرأ مصفوفة JSON، أو عدة كائنات JSON متتالية إن أرسلها النموذج دون مصفوفة.
+func decodeHunks(content string) ([]hunkJSON, error) {
+	var hunks []hunkJSON
+	if err := json.Unmarshal([]byte(extractJSON(content)), &hunks); err == nil {
+		return hunks, nil
+	}
+	cleaned := strings.TrimSpace(content)
+	cleaned = strings.TrimPrefix(cleaned, "```json")
+	cleaned = strings.TrimPrefix(cleaned, "```")
+	cleaned = strings.TrimSuffix(cleaned, "```")
+	decoder := json.NewDecoder(strings.NewReader(strings.TrimSpace(cleaned)))
+	for decoder.More() {
+		var raw json.RawMessage
+		if err := decoder.Decode(&raw); err != nil {
+			return nil, err
+		}
+		raw = bytes.TrimSpace(raw)
+		if len(raw) > 0 && raw[0] == '[' {
+			var part []hunkJSON
+			if err := json.Unmarshal(raw, &part); err != nil {
+				return nil, err
+			}
+			hunks = append(hunks, part...)
+		} else {
+			var one hunkJSON
+			if err := json.Unmarshal(raw, &one); err != nil {
+				return nil, err
+			}
+			hunks = append(hunks, one)
+		}
+	}
+	if len(hunks) == 0 {
+		return nil, fmt.Errorf("no hunks in response")
+	}
+	return hunks, nil
+}
+
+// normalizeReplacement يصلح الهروب المزدوج الذي قد يرسله النموذج أحيانًا.
+func normalizeReplacement(s string) string {
+	s = strings.ReplaceAll(s, "\\n", "\n")
+	s = strings.ReplaceAll(s, "\\t", "\t")
+	s = strings.ReplaceAll(s, "\\\"", "\"")
+	return s
 }
 
 func (g *GroqProvider) GeneratePatch(ctx context.Context, req Request) ([]patcher.Hunk, error) {
 	body, err := json.Marshal(chatRequest{
 		Model: g.model,
 		Messages: []chatMessage{
-			{Role: "system", Content: "You fix Go security vulnerabilities. Return ONLY a JSON array of hunks, no other text. Each hunk: {\"id\": \"...\", \"startLine\": 1, \"endLine\": 1, \"replacement\": \"...\"}. Lines are 1-based, counted in the original file. Do not delete functions. Do not change function signatures."},
+			{Role: "system", Content: "You fix Go security vulnerabilities. Return ONLY a JSON array of hunks, no other text, no markdown. Each hunk: {\"id\": \"...\", \"startLine\": 1, \"endLine\": 1, \"replacement\": \"...\"}. Lines are 1-based, counted in the original file. Each replacement must be complete Go lines exactly as they should appear in the file. Do not double-escape newlines, tabs, or quotes. Do not delete functions. Do not change function signatures. Preserve existing imports unless a hunk replaces the import block. Use only the Go standard library in patched code. Do not add external imports. Fix guidance: SQL injection use a ? placeholder with the value as a separate argument. Path traversal use filepath.Join and check the final path stays inside the intended directory. Insecure TLS remove InsecureSkipVerify. Weak crypto use crypto/sha256 and crypto/rand from the standard library. Command injection never pass user input to exec.Command; use an allowlist switch with literal arguments, or use a Go standard library function instead of an external command, and remove the os/exec import if it becomes unused."},
 			{Role: "user", Content: buildPrompt(req)},
 		},
-		Temperature: 0,
+		Temperature:     0,
+		MaxTokens:       4000,
+		ReasoningEffort: "low",
 	})
 	if err != nil {
 		return nil, fmt.Errorf("ai: marshal request: %w", err)
@@ -111,6 +167,9 @@ func (g *GroqProvider) GeneratePatch(ctx context.Context, req Request) ([]patche
 	if err != nil {
 		return nil, fmt.Errorf("ai: read response: %w", err)
 	}
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return nil, fmt.Errorf("ai: groq rate limit, wait 30 seconds and try shorter code")
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("ai: groq status %d: %s", resp.StatusCode, strings.TrimSpace(string(respBody)))
 	}
@@ -123,9 +182,18 @@ func (g *GroqProvider) GeneratePatch(ctx context.Context, req Request) ([]patche
 		return nil, fmt.Errorf("ai: groq returned no choices")
 	}
 
-	content := extractJSON(decoded.Choices[0].Message.Content)
-	var hunksJSON []hunkJSON
-	if err := json.Unmarshal([]byte(content), &hunksJSON); err != nil {
+	content := strings.TrimSpace(decoded.Choices[0].Message.Content)
+	if content == "" {
+		if decoded.Choices[0].FinishReason != "" {
+			return nil, fmt.Errorf("ai: groq returned empty hunks (finish_reason=%s), try again", decoded.Choices[0].FinishReason)
+		}
+		return nil, fmt.Errorf("ai: groq returned empty hunks, try again")
+	}
+	hunksJSON, err := decodeHunks(content)
+	if err != nil {
+		if decoded.Choices[0].FinishReason != "" {
+			return nil, fmt.Errorf("ai: decode hunks (finish_reason=%s): %w", decoded.Choices[0].FinishReason, err)
+		}
 		return nil, fmt.Errorf("ai: decode hunks: %w", err)
 	}
 
@@ -135,7 +203,7 @@ func (g *GroqProvider) GeneratePatch(ctx context.Context, req Request) ([]patche
 			ID:          h.ID,
 			StartLine:   h.StartLine,
 			EndLine:     h.EndLine,
-			Replacement: h.Replacement,
+			Replacement: normalizeReplacement(h.Replacement),
 		})
 	}
 	return hunks, nil

@@ -141,7 +141,11 @@ func Verify(original, patched, findingID string) error {
 			return fmt.Errorf("finding %s is still present after the patch", findingID)
 		}
 	} else if len(findings) > 0 {
-		return fmt.Errorf("%d finding(s) still present after the patch", len(findings))
+		parts := make([]string, 0, len(findings))
+		for _, f := range findings {
+			parts = append(parts, fmt.Sprintf("%s at line %d: %s", f.ID, f.Line, f.Message))
+		}
+		return fmt.Errorf("%d finding(s) still present after the patch: %s", len(findings), strings.Join(parts, "; "))
 	}
 	return nil
 }

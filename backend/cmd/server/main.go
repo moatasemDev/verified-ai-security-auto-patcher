@@ -56,7 +56,7 @@ func chooseProvider() ai.Provider {
 		fmt.Println("GROQ_API_KEY not set, using stub provider")
 		return ai.StubProvider{}
 	}
-	return ai.NewGroqProvider(key, "openai/gpt-oss-120b")
+	return ai.NewGroqProvider(key, "openai/gpt-oss-20b")
 }
 
 func patchHandler(p ai.Provider) http.HandlerFunc {
@@ -74,7 +74,7 @@ func patchHandler(p ai.Provider) http.HandlerFunc {
 			writeJSON(w, http.StatusTooManyRequests, patchResponse{Error: "quota exceeded, try again later"})
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), 50*time.Second)
 		defer cancel()
 		findings, err := detector.Detect(req.Code)
 		if err != nil {
@@ -121,6 +121,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
 }
+
 // cors يسمح لواجهة التطوير على localhost:5173 باستدعاء الـ API.
 func cors(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

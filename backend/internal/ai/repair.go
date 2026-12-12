@@ -3,6 +3,7 @@ package ai
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"task/internal/detector"
 	"task/internal/patcher"
@@ -20,6 +21,9 @@ func Repair(ctx context.Context, p Provider, code string, findings []detector.Fi
 	for attempt := 1; attempt <= 2; attempt++ {
 		hunks, err := p.GeneratePatch(ctx, Request{Code: code, Findings: findings, Feedback: feedback})
 		if err != nil {
+			if strings.Contains(err.Error(), "rate limit") {
+				return "", nil, err
+			}
 			feedback = err.Error()
 			continue
 		}
