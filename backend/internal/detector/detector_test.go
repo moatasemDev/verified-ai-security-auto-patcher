@@ -34,3 +34,23 @@ func GetUser(id string) {
 		t.Fatalf("expected 0 findings after fix, got %d", len(findings))
 	}
 }
+
+func TestDetectMultipleFindings(t *testing.T) {
+	code := `package main
+
+func GetUser(id string) {
+	db.QueryRow("SELECT name FROM users WHERE id = '" + id + "'")
+}
+
+func GetAdmin(id string) {
+	db.QueryRow("SELECT name FROM admins WHERE id = '" + id + "'")
+}`
+
+	findings, err := Detect(code)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(findings) != 2 {
+		t.Fatalf("expected 2 findings, got %d", len(findings))
+	}
+}
