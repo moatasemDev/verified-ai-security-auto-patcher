@@ -34,7 +34,7 @@ repair attempt — never shown broken.
 - `internal/ai` — a `Provider` interface with two implementations: a
   `StubProvider` (known SQLi fix, used in tests and when no key is set)
   and a `GroqProvider` (OpenAI-compatible API, model
-  `openai/gpt-oss-120b`, temperature 0). `Repair` retries once with the
+  `openai/gpt-oss-20b`, temperature 0). `Repair` retries once with the
   verifier's rejection as feedback.
 - `internal/quota` — a mutex-guarded windowed counter: 30 AI requests
   per minute, shared by all requests.
@@ -49,6 +49,8 @@ repair attempt — never shown broken.
 
 - Paste code, click **Fix with AI**, toggle each hunk, see the live
   side-by-side diff and live verification, export `patched.go`.
+- Simple organised light UI. On a failed patch request the stale diff
+  is cleared, so a new file is never compared with an old patch.
 - `src/api.ts` calls the backend; `src/DiffView.tsx` renders the
   original/patched lines with changed lines highlighted;
   `src/App.tsx` holds the state and the toggle logic.
@@ -59,8 +61,6 @@ repair attempt — never shown broken.
 # Terminal 1 — backend (from the repo root)
 cd backend
 go run ./cmd/server   # listens on :8080
-
-
 ```
 
 Without `GROQ_API_KEY` the server uses the stub provider (still a real
@@ -81,13 +81,31 @@ npm run dev   # http://localhost:5173
 ## Tests
 
 ```bash
-cd backend && go test ./... -count=1   # 16 tests
-cd frontend && npm test                # 2 tests (vitest + jsdom)
+cd backend && go test ./... -count=1   # 28 tests
+cd frontend && npm test                # 5 tests (vitest + jsdom)
 ```
+
+Backend tests include adversarial cases (a backdoor `os/exec` import,
+a changed signature, a deleted function, and an adversarial comment
+trying to hijack the AI are all rejected), concurrency cases (quota,
+verify, and patch handlers under parallel requests), multiple findings
+in one file, and three-hunk toggling in any combination. Frontend
+tests cover showing a fix, toggling one and two hunks, the export
+button, and clearing a stale diff on error. The live Groq test skips
+when `GROQ_API_KEY` is not set.
 
 ## Budgets
 
-- 10s total per patch request; the Groq HTTP client times out at 9s.
+- 10s total per patch request; the Groq HTTP client times out at 8s,
+  so a slow first attempt still fits inside the total budget. The
+  faster `openai/gpt-oss-20b` model is used for multi-hunk replies.
+- On a Groq 429 rate limit or a timeout the repair loop stops
+  immediately (no instant retry) and returns a short message instead
+  of the raw provider response.
+- Groq replies are read defensively: JSON is extracted from any
+  surrounding text or code fences, and double-escaped replacements
+  are normalised before verification. The model is told to use only
+  the Go standard library in patched code.
 - 30 AI requests per minute, shared across concurrent requests
   (mutex-guarded quota).
 - 1 MB maximum request body.
@@ -95,15 +113,23 @@ cd frontend && npm test                # 2 tests (vitest + jsdom)
 
 ## Known limits / open points
 
-- Detector checks `Query`, `QueryRow`, `Exec` only — no `*Context`
-  variants yet; at most one finding per call.
+- Detector collects every finding in one run, but checks `Query`,
+  `QueryRow`, `Exec` only — no `*Context` variants yet — and does not
+  follow variables, so a query built with `fmt.Sprintf` in a variable
+  and then passed to `QueryRow` is not detected. Only a direct string
+  concatenation or `fmt.Sprintf` inside the call itself is flagged.
+  It also flags any non-literal `exec.Command` argument and any
+  `math/rand` use in the covered functions.
+- The stub provider returns only the first SQL injection patch; the
+  Groq provider is asked for one hunk per vulnerability. The verifier
+  rejects the whole patch if any finding remains after it.
 - `go test -race ./...` cannot run on Windows here (needs cgo/gcc,
   which are not installed); plain `go test ./...` passes.
 - The verifier's anti-stub rule needs an original function of 3+ lines;
   it does not reject newly added functions and does not record method
-  receivers.
+  receivers. Its suspicious-import check rejects only new `os/exec`
+  and `unsafe` imports.
 - A hunk with an empty replacement leaves a blank line instead of
   deleting the line.
 - The diff view compares lines by position; it is not a full diff
   algorithm.
-- Adversarial-comment and concurrency tests are Day 3 work.
