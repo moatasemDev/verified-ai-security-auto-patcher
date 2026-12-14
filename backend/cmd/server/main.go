@@ -74,7 +74,8 @@ func patchHandler(p ai.Provider) http.HandlerFunc {
 			writeJSON(w, http.StatusTooManyRequests, patchResponse{Error: "quota exceeded, try again later"})
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 50*time.Second)
+		//زودنا بسسب ضعف الشبكه وتاخر الرد الاضل Second10
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 		findings, err := detector.Detect(req.Code)
 		if err != nil {
