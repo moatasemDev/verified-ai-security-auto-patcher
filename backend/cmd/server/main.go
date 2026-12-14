@@ -33,9 +33,11 @@ type verifyRequest struct {
 }
 
 type verifyResponse struct {
-	Valid   bool   `json:"valid"`
-	Patched string `json:"patched"`
-	Error   string `json:"error,omitempty"`
+	Valid             bool               `json:"valid"`
+	Parses            bool               `json:"parses"`
+	RemainingFindings []detector.Finding `json:"remainingFindings"`
+	Patched           string             `json:"patched"`
+	Error             string             `json:"error,omitempty"`
 }
 
 // q هي الحصّة المشتركة لكل الطلبات: 30 طلب ذكاء في الدقيقة.
@@ -120,14 +122,23 @@ func verifyHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	patched, err := patcher.ApplyHunks(req.Code, req.Hunks)
 	if err != nil {
-		writeJSON(w, http.StatusOK, verifyResponse{Valid: false, Error: err.Error()})
+		writeJSON(w, http.StatusOK, verifyResponse{Valid: false, RemainingFindings: []detector.Finding{}, Error: err.Error()})
 		return
+	}
+	// parses و remainingFindings منفصلتان: الكود قد يُقرأ كـ Go صحيح
+	// ومع ذلك تبقى فيه ثغرة إذا أطفأ المستخدم إصلاحها.
+	_, _, parseErr := verifier.Parse(patched)
+	remaining := []detector.Finding{}
+	if parseErr == nil {
+		if found, derr := detector.Detect(patched); derr == nil && found != nil {
+			remaining = found
+		}
 	}
 	if err := verifier.Verify(req.Code, patched, ""); err != nil {
-		writeJSON(w, http.StatusOK, verifyResponse{Valid: false, Patched: patched, Error: err.Error()})
+		writeJSON(w, http.StatusOK, verifyResponse{Valid: false, Parses: parseErr == nil, RemainingFindings: remaining, Patched: patched, Error: err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, verifyResponse{Valid: true, Patched: patched})
+	writeJSON(w, http.StatusOK, verifyResponse{Valid: true, Parses: true, RemainingFindings: remaining, Patched: patched})
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

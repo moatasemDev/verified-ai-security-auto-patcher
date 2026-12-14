@@ -92,3 +92,24 @@ func TestPatchHandlerRejectsOver1000Lines(t *testing.T) {
 		t.Fatalf("unexpected error: %s", resp.Error)
 	}
 }
+
+func TestVerifyHandlerReportsParsesAndRemaining(t *testing.T) {
+	// No hunks applied: code still parses, but the SQL injection remains.
+	body, _ := json.Marshal(verifyRequest{Code: vulnerableCode, Hunks: []patcher.Hunk{}})
+	req := httptest.NewRequest(http.MethodPost, "/api/verify", bytes.NewReader(body))
+	rec := httptest.NewRecorder()
+	verifyHandler(rec, req)
+	var resp verifyResponse
+	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
+		t.Fatalf("decode failed: %v", err)
+	}
+	if resp.Valid {
+		t.Fatalf("expected invalid for unfixed code")
+	}
+	if !resp.Parses {
+		t.Fatalf("expected parses=true for syntactically valid code")
+	}
+	if len(resp.RemainingFindings) != 1 || resp.RemainingFindings[0].ID != "SQLInjection" {
+		t.Fatalf("expected one remaining SQLInjection, got %+v", resp.RemainingFindings)
+	}
+}

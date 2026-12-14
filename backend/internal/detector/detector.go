@@ -8,10 +8,10 @@ import (
 )
 
 type Finding struct {
-	ID       string
-	Line     int
-	Message  string
-	Severity string
+	ID       string `json:"id"`
+	Line     int    `json:"line"`
+	Message  string `json:"message"`
+	Severity string `json:"severity"`
 }
 
 func Detect(src string) ([]Finding, error) {
@@ -32,14 +32,14 @@ func Detect(src string) ([]Finding, error) {
 	}
 
 	ast.Inspect(f, func(n ast.Node) bool {
-	switch node := n.(type) {
-	case *ast.CallExpr:
-		checkCall(node, add)
-	case *ast.CompositeLit:
-		checkCompositeLit(node, add)
-	}
-	return true
-})
+		switch node := n.(type) {
+		case *ast.CallExpr:
+			checkCall(node, add)
+		case *ast.CompositeLit:
+			checkCompositeLit(node, add)
+		}
+		return true
+	})
 	return findings, nil
 }
 
