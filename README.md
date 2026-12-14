@@ -82,7 +82,7 @@ npm run dev   # http://localhost:5173
 ## Tests
 
 ```bash
-cd backend && go test ./... -count=1   # 35 tests
+cd backend && go test ./... -count=1   # 36 tests
 cd frontend && npm test                # 5 tests (vitest + jsdom)
 ```
 
@@ -97,12 +97,14 @@ when `GROQ_API_KEY` is not set.
 
 ## Budgets
 
-- 10s total per patch request; the Groq HTTP client times out at 8s,
-  so a slow first attempt still fits inside the total budget. The
-  faster `openai/gpt-oss-20b` model is used for multi-hunk replies.
-- On a Groq 429 rate limit or a timeout the repair loop stops
-  immediately (no instant retry) and returns a short message instead
-  of the raw provider response.
+- 10s total per patch request. The repair loop splits the remaining
+  time across the attempts left (about 5s + 5s), so a slow first
+  attempt cannot starve the second one. The faster
+  `openai/gpt-oss-20b` model is used for multi-hunk replies.
+- On a Groq 429 rate limit the repair loop stops immediately (no
+  instant retry) and returns a short message instead of the raw
+  provider response. A single attempt timing out still leaves the
+  second attempt its share of the budget.
 - Groq replies are read defensively: JSON is extracted from any
   surrounding text or code fences, and double-escaped replacements
   are normalised before verification. The model is told to use only
@@ -110,7 +112,8 @@ when `GROQ_API_KEY` is not set.
 - 30 AI requests per minute, shared across concurrent requests
   (mutex-guarded quota).
 - 1,000 lines and 1 MB maximum request body.
-- Repair loop: at most 2 attempts, then a declared error.
+- Repair loop: at most 2 attempts, then a declared error. A test with
+  a slow provider proves both attempts run inside the time budget.
 
 ## Known limits / open points
 
