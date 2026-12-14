@@ -55,3 +55,11 @@ func TestBuildPromptNumbersLines(t *testing.T) {
 		t.Fatalf("prompt missing numbered third line:\n%s", prompt)
 	}
 }
+
+func TestNormalizeReplacementStripsLineNumbers(t *testing.T) {
+	got := normalizeReplacement("3| import (\n4| \t\"os\"\n5| )")
+	want := "import (\n\t\"os\"\n)"
+	if got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}

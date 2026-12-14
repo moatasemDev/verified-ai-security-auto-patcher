@@ -127,9 +127,23 @@ func Verify(original, patched, findingID string) error {
 
 	origImports := importPaths(origFile)
 	for p := range importPaths(patchedFile) {
-		if !origImports[p] && (p == "os/exec" || p == "unsafe") {
+		if origImports[p] {
+			continue
+		}
+		if p == "os/exec" || p == "unsafe" || p == "syscall" {
 			return fmt.Errorf("patch adds suspicious import %q", p)
 		}
+		// استيراد خارجي: أول جزء من المسار فيه نقطة، مثل golang.org/x/crypto/bcrypt
+		first := p
+		if i := strings.Index(p, "/"); i >= 0 {
+			first = p[:i]
+		}
+		if strings.Contains(first, ".") {
+			return fmt.Errorf("patch adds external import %q; standard library only", p)
+		}
+	}
+	if err := checkUnusedImports(origFile, patchedFile); err != nil {
+		return err
 	}
 
 	findings, err := detector.Detect(patched)
@@ -156,4 +170,51 @@ func importPaths(f *ast.File) map[string]bool {
 		out[strings.Trim(imp.Path.Value, `"`)] = true
 	}
 	return out
+}
+
+// checkUnusedImports يرفض إصلاحاً يترك استيراداً غير مستخدم لم يكن كذلك أصلاً،
+// لأن الملف عندها لا يترجم رغم أنه يبدو سليماً.
+func checkUnusedImports(origFile, patchedFile *ast.File) error {
+	origUnused := unusedImports(origFile)
+	for path := range unusedImports(patchedFile) {
+		if !origUnused[path] {
+			return fmt.Errorf("patch leaves unused import %q; the file would not compile", path)
+		}
+	}
+	return nil
+}
+
+func unusedImports(f *ast.File) map[string]bool {
+	used := make(map[string]bool)
+	ast.Inspect(f, func(n ast.Node) bool {
+		sel, ok := n.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		if ident, ok := sel.X.(*ast.Ident); ok {
+			used[ident.Name] = true
+		}
+		return true
+	})
+	unused := make(map[string]bool)
+	for _, imp := range f.Imports {
+		path := strings.Trim(imp.Path.Value, "\"")
+		name := ""
+		if imp.Name != nil {
+			name = imp.Name.Name
+		}
+		if name == "_" || name == "." {
+			continue
+		}
+		if name == "" {
+			name = path
+			if i := strings.LastIndex(path, "/"); i >= 0 {
+				name = path[i+1:]
+			}
+		}
+		if !used[name] {
+			unused[path] = true
+		}
+	}
+	return unused
 }

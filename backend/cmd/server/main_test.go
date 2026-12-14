@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"task/internal/ai"
@@ -70,5 +71,24 @@ func TestVerifyHandlerRejectsUnfixed(t *testing.T) {
 	}
 	if resp.Valid {
 		t.Fatalf("expected invalid for unfixed code, got valid")
+	}
+}
+
+func TestPatchHandlerRejectsOver1000Lines(t *testing.T) {
+	h := patchHandler(ai.StubProvider{})
+	code := "package main\n" + strings.Repeat("// line\n", 1000)
+	body, _ := json.Marshal(patchRequest{Code: code})
+	req := httptest.NewRequest(http.MethodPost, "/api/patch", bytes.NewReader(body))
+	rec := httptest.NewRecorder()
+	h(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var resp patchResponse
+	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
+		t.Fatalf("decode failed: %v", err)
+	}
+	if resp.Error != "code exceeds 1000 lines" {
+		t.Fatalf("unexpected error: %s", resp.Error)
 	}
 }

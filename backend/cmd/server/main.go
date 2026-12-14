@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"task/internal/ai"
@@ -70,6 +71,10 @@ func patchHandler(p ai.Provider) http.HandlerFunc {
 			writeJSON(w, http.StatusBadRequest, patchResponse{Error: "invalid JSON: " + err.Error()})
 			return
 		}
+		if countLines(req.Code) > 1000 {
+			writeJSON(w, http.StatusBadRequest, patchResponse{Error: "code exceeds 1000 lines"})
+			return
+		}
 		if !q.Allow() {
 			writeJSON(w, http.StatusTooManyRequests, patchResponse{Error: "quota exceeded, try again later"})
 			return
@@ -93,6 +98,14 @@ func patchHandler(p ai.Provider) http.HandlerFunc {
 		}
 		writeJSON(w, http.StatusOK, patchResponse{Hunks: hunks, Patched: patched})
 	}
+}
+
+// countLines counts source lines; a trailing newline does not add a line.
+func countLines(code string) int {
+	if code == "" {
+		return 0
+	}
+	return strings.Count(strings.TrimSuffix(code, "\n"), "\n") + 1
 }
 
 func verifyHandler(w http.ResponseWriter, r *http.Request) {

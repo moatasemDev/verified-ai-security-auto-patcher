@@ -64,3 +64,27 @@ func TestVerifyRejectsDeletedFunction(t *testing.T) {
 		t.Fatalf("patch deleting the function should be rejected, but Verify passed")
 	}
 }
+
+func TestVerifyRejectsExternalImport(t *testing.T) {
+	original := "package main\n\nimport \"crypto/md5\"\n\nfunc hash(p string) {\n\th := md5.New()\n\t_ = h\n}\n"
+	patched := "package main\n\nimport \"golang.org/x/crypto/bcrypt\"\n\nfunc hash(p string) {\n\th, _ := bcrypt.GenerateFromPassword([]byte(p), bcrypt.DefaultCost)\n\t_ = h\n}\n"
+	if err := Verify(original, patched, ""); err == nil {
+		t.Fatal("expected external import to be rejected")
+	}
+}
+
+func TestVerifyRejectsUnusedImport(t *testing.T) {
+	original := "package main\n\nimport \"crypto/md5\"\n\nfunc hash(p string) {\n\th := md5.New()\n\t_ = h\n}\n"
+	patched := "package main\n\nimport (\n\t\"crypto/md5\"\n\t\"crypto/sha256\"\n)\n\nfunc hash(p string) {\n\th := sha256.New()\n\t_ = h\n}\n"
+	if err := Verify(original, patched, ""); err == nil {
+		t.Fatal("expected unused import to be rejected")
+	}
+}
+
+func TestVerifyRejectsSyscallImport(t *testing.T) {
+	original := "package main\n\nfunc run() {\n\tprintln(1)\n\tprintln(2)\n}\n"
+	patched := "package main\n\nimport \"syscall\"\n\nfunc run() {\n\tprintln(syscall.Getpid())\n\tprintln(2)\n}\n"
+	if err := Verify(original, patched, ""); err == nil {
+		t.Fatal("expected syscall import to be rejected")
+	}
+}
