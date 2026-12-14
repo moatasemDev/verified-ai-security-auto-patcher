@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"task/internal/detector"
 	"task/internal/patcher"
@@ -89,5 +90,30 @@ func GetUser(id string) {
 	}
 	if p.calls != 2 {
 		t.Fatalf("expected 2 calls, got %d", p.calls)
+	}
+}
+
+type slowProvider struct{ calls int }
+
+func (s *slowProvider) GeneratePatch(ctx context.Context, req Request) ([]patcher.Hunk, error) {
+	s.calls++
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func TestRepairSplitsBudgetAcrossAttempts(t *testing.T) {
+	provider := &slowProvider{}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, _, err := Repair(ctx, provider, "package main\n", []detector.Finding{{ID: "SQLInjection", Line: 1}})
+	if err == nil {
+		t.Fatal("expected timeout error")
+	}
+	if provider.calls != 2 {
+		t.Fatalf("expected 2 attempts inside the budget, got %d", provider.calls)
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("repair exceeded budget: %v", elapsed)
 	}
 }

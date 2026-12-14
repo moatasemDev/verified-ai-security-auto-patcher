@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"task/internal/detector"
 	"task/internal/patcher"
@@ -19,9 +20,21 @@ func Repair(ctx context.Context, p Provider, code string, findings []detector.Fi
 	}
 	feedback := ""
 	for attempt := 1; attempt <= 2; attempt++ {
-		hunks, err := p.GeneratePatch(ctx, Request{Code: code, Findings: findings, Feedback: feedback})
+		// نقسم الوقت المتبقي على المحاولات الباقية، فلا تستهلك
+		// المحاولة الأولى الميزانية كلها وتترك الثانية بلا وقت.
+		attemptCtx := ctx
+		cancel := func() {}
+		if deadline, ok := ctx.Deadline(); ok {
+			remaining := time.Until(deadline)
+			if remaining <= 0 {
+				return "", nil, fmt.Errorf("repair: time budget exhausted: %s", feedback)
+			}
+			attemptCtx, cancel = context.WithTimeout(ctx, remaining/time.Duration(3-attempt))
+		}
+		hunks, err := p.GeneratePatch(attemptCtx, Request{Code: code, Findings: findings, Feedback: feedback})
+		cancel()
 		if err != nil {
-			if strings.Contains(err.Error(), "rate limit") {
+			if strings.Contains(err.Error(), "rate limit") || ctx.Err() != nil {
 				return "", nil, err
 			}
 			feedback = err.Error()
