@@ -27,7 +27,8 @@ repair attempt — never shown broken.
   crypto, insecure TLS.
 - `internal/verifier` — parses original and patched code, extracts
   signatures, compares them, re-runs the detector, and rejects new
-  suspicious imports (`os/exec`, `unsafe`) that were not in the original.
+  suspicious imports (`os/exec`, `unsafe`, `syscall`), any new external
+  (non-standard-library) import, and patches that leave an unused import.
 - `internal/patcher` — applies hunks by line numbers from the ORIGINAL
   file, sorted last-to-first so earlier hunks never shift later ones;
   overlapping hunks are rejected.
@@ -40,9 +41,9 @@ repair attempt — never shown broken.
   per minute, shared by all requests.
 - `cmd/server` — HTTP API on `:8080`:
   - `POST /api/patch` `{code}` → detect → repair → `{hunks, patched}`
-    (or `{error}`); 10s timeout, 1 MB body limit, 429 when quota is out.
+    (or `{error}`); 10s timeout, 1,000-line and 1 MB limits, 429 when quota is out.
   - `POST /api/verify` `{code, hunks}` → apply + verify →
-    `{valid, patched}`; local only, no AI call, no quota.
+    `{valid, patched, parses, remainingFindings}`; local only, no AI call, no quota.
   - CORS allows the dev frontend at `http://localhost:5173`.
 
 ### Frontend (`frontend/`, React + TypeScript + Vite)
@@ -81,7 +82,7 @@ npm run dev   # http://localhost:5173
 ## Tests
 
 ```bash
-cd backend && go test ./... -count=1   # 28 tests
+cd backend && go test ./... -count=1   # 35 tests
 cd frontend && npm test                # 5 tests (vitest + jsdom)
 ```
 
@@ -108,7 +109,7 @@ when `GROQ_API_KEY` is not set.
   the Go standard library in patched code.
 - 30 AI requests per minute, shared across concurrent requests
   (mutex-guarded quota).
-- 1 MB maximum request body.
+- 1,000 lines and 1 MB maximum request body.
 - Repair loop: at most 2 attempts, then a declared error.
 
 ## Known limits / open points
@@ -128,8 +129,7 @@ when `GROQ_API_KEY` is not set.
   also passes.
 - The verifier's anti-stub rule needs an original function of 3+ lines;
   it does not reject newly added functions and does not record method
-  receivers. Its suspicious-import check rejects only new `os/exec`
-  and `unsafe` imports.
+  receivers.
 - A hunk with an empty replacement leaves a blank line instead of
   deleting the line.
 - The diff view compares lines by position; it is not a full diff
