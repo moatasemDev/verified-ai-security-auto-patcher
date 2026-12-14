@@ -123,8 +123,9 @@ when `GROQ_API_KEY` is not set.
 - The stub provider returns only the first SQL injection patch; the
   Groq provider is asked for one hunk per vulnerability. The verifier
   rejects the whole patch if any finding remains after it.
-- `go test -race ./...` cannot run on Windows here (needs cgo/gcc,
-  which are not installed); plain `go test ./...` passes.
+- `go test -race ./...` passes on Windows with gcc installed via
+  MSYS2 (`CGO_ENABLED=1`, gcc on `PATH`); plain `go test ./...`
+  also passes.
 - The verifier's anti-stub rule needs an original function of 3+ lines;
   it does not reject newly added functions and does not record method
   receivers. Its suspicious-import check rejects only new `os/exec`
