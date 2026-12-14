@@ -69,9 +69,10 @@ func buildPrompt(req Request) string {
 		b.WriteString(req.Feedback)
 		b.WriteString("\nFix the problem above and return corrected hunks.\n")
 	}
-	b.WriteString("\nCode:\n```go\n")
-	b.WriteString(req.Code)
-	b.WriteString("\n```\n")
+	b.WriteString("\nCode (each line is prefixed with its line number and a | separator; the numbers are not part of the code):\n")
+	for i, line := range strings.Split(req.Code, "\n") {
+		fmt.Fprintf(&b, "%d| %s\n", i+1, line)
+	}
 	return b.String()
 }
 
@@ -139,7 +140,7 @@ func (g *GroqProvider) GeneratePatch(ctx context.Context, req Request) ([]patche
 	body, err := json.Marshal(chatRequest{
 		Model: g.model,
 		Messages: []chatMessage{
-			{Role: "system", Content: "You fix Go security vulnerabilities. Return ONLY a JSON array of hunks, no other text, no markdown. Each hunk: {\"id\": \"...\", \"startLine\": 1, \"endLine\": 1, \"replacement\": \"...\"}. Lines are 1-based, counted in the original file. Each replacement must be complete Go lines exactly as they should appear in the file. Do not double-escape newlines, tabs, or quotes. Do not delete functions. Do not change function signatures. Preserve existing imports unless a hunk replaces the import block. Use only the Go standard library in patched code. Do not add external imports. Fix guidance: SQL injection use a ? placeholder with the value as a separate argument. Path traversal use filepath.Join and check the final path stays inside the intended directory. Insecure TLS remove InsecureSkipVerify. Weak crypto use crypto/sha256 and crypto/rand from the standard library. Command injection never pass user input to exec.Command; use an allowlist switch with literal arguments, or use a Go standard library function instead of an external command, and remove the os/exec import if it becomes unused."},
+			{Role: "system", Content: "You fix Go security vulnerabilities. Return ONLY a JSON array of hunks, no other text, no markdown. Each hunk: {\"id\": \"...\", \"startLine\": 1, \"endLine\": 1, \"replacement\": \"...\"}. Lines are 1-based, counted in the original file. Each replacement must be complete Go lines exactly as they should appear in the file. A hunk replaces exactly the lines from startLine to endLine and nothing else: never repeat a line that lies outside that range, never include the closing brace of a function unless endLine is that brace line, and keep braces balanced inside the replacement. If a fix needs more lines than the original range, that is fine: put all the new lines in the replacement. Count startLine and endLine from the numbered code exactly. Do not double-escape newlines, tabs, or quotes. Do not delete functions. Do not change function signatures. Preserve existing imports unless a hunk replaces the import block. Use only the Go standard library in patched code. Do not add external imports. Fix guidance: SQL injection use a ? placeholder with the value as a separate argument. Path traversal use filepath.Join and check the final path stays inside the intended directory. Insecure TLS remove InsecureSkipVerify. Weak crypto use crypto/sha256 and crypto/rand from the standard library. Command injection never pass user input to exec.Command; use an allowlist switch with literal arguments, or use a Go standard library function instead of an external command, and remove the os/exec import if it becomes unused."},
 			{Role: "user", Content: buildPrompt(req)},
 		},
 		Temperature:     0,

@@ -3,6 +3,7 @@ package ai
 import (
 	"context"
 	"os"
+	"strings"
 	"testing"
 
 	"task/internal/detector"
@@ -42,5 +43,15 @@ func GetUser(id string) {
 	}
 	if err := verifier.Verify(code, patched, "SQLInjection"); err != nil {
 		t.Fatalf("verify rejected the groq patch: %v", err)
+	}
+}
+
+func TestBuildPromptNumbersLines(t *testing.T) {
+	prompt := buildPrompt(Request{Code: "package main\n\nfunc main() {}"})
+	if !strings.Contains(prompt, "1| package main") {
+		t.Fatalf("prompt missing numbered first line:\n%s", prompt)
+	}
+	if !strings.Contains(prompt, "3| func main() {}") {
+		t.Fatalf("prompt missing numbered third line:\n%s", prompt)
 	}
 }
